@@ -1,0 +1,37 @@
+name: Gerar manifest.json do update automaticamente
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Baixar o .whl anexado a este release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dl
+          gh release download "${{ github.event.release.tag_name }}" --repo "${{ github.repository }}" --pattern "*.whl" --dir dl
+
+      - name: Gerar manifest.json (versao, link e sha256)
+        run: |
+          set -euo pipefail
+          WHL=$(ls dl/*.whl | head -n1)
+          NAME=$(basename "$WHL")
+          SHA=$(sha256sum "$WHL" | cut -d' ' -f1)
+          VERSION="${{ github.event.release.tag_name }}"
+          VERSION="${VERSION#v}"
+          URL="https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name }}/${NAME}"
+          printf '{"version": "%s", "url": "%s", "sha256": "%s"}\n' "$VERSION" "$URL" "$SHA" > manifest.json
+          echo "== manifest.json gerado =="
+          cat manifest.json
+
+      - name: Anexar manifest.json a este release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release upload "${{ github.event.release.tag_name }}" manifest.json --repo "${{ github.repository }}" --clobber
